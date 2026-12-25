@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Coach — Analyze Your Last 10 Games</title>
+<script src="https://cdn.jsdelivr.net/npm/chess.js@0.12.1/chess.js"></script>
+<style>
+  :root{
+    --bg:#15171c; --panel:#1d2129; --panel2:#242933; --border:#2d3340;
+    --text:#e8eaef; --muted:#8b93a3; --accent:#5b8c5a; --accent2:#c97a4a;
+    --best:#5b8c5a; --good:#7fa6c9; --inacc:#d9b35b; --mistake:#d98b4a; --blunder:#c75b5b;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f5f4f1; --panel:#ffffff; --panel2:#f0efeb; --border:#ddd9d0; --text:#1b1d22; --muted:#6a6f7a; }
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; background:var(--bg); color:var(--text); line-height:1.5;}
+  .wrap{max-width:880px; margin:0 auto; padding:32px 20px 80px;}
+  h1{font-size:1.6rem; margin:0 0 4px;}
+  .sub{color:var(--muted); margin:0 0 28px; font-size:0.95rem;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:20px; margin-bottom:18px;}
+  label{display:block; font-size:0.8rem; color:var(--muted); margin-bottom:6px;}
+  .row{display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;}
+  .field{flex:1; min-width:140px;}
+  select,input[type=text]{width:100%; padding:9px 10px; border-radius:6px; border:1px solid var(--border); background:var(--panel2); color:var(--text); font-size:0.95rem;}
+  button{padding:10px 18px; border-radius:6px; border:none; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; font-size:0.95rem;}
+  button:disabled{opacity:0.5; cursor:not-allowed;}
+  button.ghost{background:transparent; border:1px solid var(--border); color:var(--text);}
+  .status{font-size:0.85rem; color:var(--muted); margin-top:10px; min-height:1.2em;}
+  .progress{height:6px; border-radius:3px; background:var(--panel2); overflow:hidden; margin-top:8px; display:none;}
+  .progress > div{height:100%; background:var(--accent); width:0%; transition:width .2s;}
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px;}
+  .stat{background:var(--panel2); border-radius:8px; padding:12px; text-align:center;}
+  .stat b{display:block; font-size:1.4rem;}
+  .stat span{font-size:0.75rem; color:var(--muted);}
+  .tag-best{color:var(--best)} .tag-good{color:var(--good)} .tag-inacc{color:var(--inacc)}
+  .tag-mistake{color:var(--mistake)} .tag-blunder{color:var(--blunder); font-weight:700;}
+  .weakness{display:inline-block; background:var(--panel2); border:1px solid var(--border); border-radius:20px; padding:6px 14px; margin:4px 6px 4px 0; font-size:0.85rem;}
+  table{width:100%; border-collapse:collapse; font-size:0.88rem;}
+  th,td{text-align:left; padding:6px 8px; border-bottom:1px solid var(--border);}
+  th{color:var(--muted); font-weight:600; font-size:0.78rem;}
+  .puzzle{display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:16px;}
+  .puzzle:last-child{border-bottom:none;}
+  .board{display:grid; grid-template-columns:repeat(8,1fr); width:240px; height:240px; border:2px solid var(--border); border-radius:4px; overflow:hidden; flex-shrink:0;}
+  .sq{display:flex; align-items:center; justify-content:center; font-size:1.6rem;}
+  .sq.l{background:#eeeed2;} .sq.d{background:#769656;}
+  .puzzle-info{flex:1; min-width:220px;}
+  .reveal{margin-top:8px; font-size:0.9rem;}
+  .reveal b{color:var(--accent2);}
+  .videos a{display:block; padding:8px 0; border-bottom:1px solid var(--border); color:var(--text); text-decoration:none; font-size:0.9rem;}
+  .videos a:hover{color:var(--accent2);}
+  .note{font-size:0.82rem; color:var(--muted); margin-top:4px;}
+  h2{font-size:1.05rem; margin:0 0 12px;}
+  h3{font-size:0.95rem; margin:0 0 4px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Chess Coach</h1>
+  <p class="sub">Pulls your last games from Chess.com or Lichess, runs them through a chess engine entirely in your browser (nothing is sent to any server), and turns your actual mistakes into personalized practice.</p>
+
+  <div class="card">
+    <div class="row">
+      <div class="field">
+        <label>Platform</label>
+        <select id="platform"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select>
+      </div>
+      <div class="field" style="flex:2">
+        <label>Username</label>
+        <input type="text" id="username" placeholder="your username">
+      </div>
+      <div class="field">
+        <label># of games</label>
+        <select id="count"><option>5</option><option selected>10</option><option>15</option></select>
+      </div>
+      <div class="field">
+        <label>Depth (speed vs. accuracy)</label>
+        <select id="depth"><option value="10">Quick</option><option value="14" selected>Balanced</option><option value="18">Deep (slow)</option></select>
+      </div>
+      <div>
+        <button id="go">Analyze</button>
+      </div>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="progress" id="progwrap"><div id="progbar"></div></div>
+  </div>
+
+  <div id="results"></div>
+</div>
+
+<script>
+const statusEl = document.getElementById('status');
+const progwrap = document.getElementById('progwrap');
+const progbar = document.getElementById('progbar');
+const resultsEl = document.getElementById('results');
+const goBtn = document.getElementById('go');
+
+function setStatus(t){ statusEl.textContent = t; }
+function setProgress(p){ progwrap.style.display='block'; progbar.style.width = Math.round(p*100)+'%'; }
+
+// ---------- Fetching games ----------
+async function fetchChessComGames(username, count){
+  const user = username.trim().toLowerCase();
+  const archRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
+  if(!archRes.ok) throw new Error('Chess.com account not found.');
+  const { archives } = await archRes.json();
+  if(!archives || !archives.length) throw new Error('No games found for this Chess.com account.');
+  let collected = [];
+  for(let i = archives.length - 1; i >= 0 && collected.length < count; i--){
+    const r = await fetch(archives[i]);
+    if(!r.ok) continue;
+    const { games } = await r.json();
+    collected = collected.concat((games || []).slice().reverse());
+  }
+  return collected.slice(0, count).map(g => ({
+    pgn: g.pgn,
+    url: g.url,
+    white: g.white && g.white.username,
+    black: g.black && g.black.username
+  }));
+}
+
+async function fetchLichessGames(username, count){
+  const user = username.trim();
+  const url = `https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=${count}&clocks=true&opening=false&evals=false`;
+  const r = await fetch(url, { headers: { Accept: 'application/x-chess-pgn' } });
+  if(!r.ok) throw new Error('Lichess account not found or has no games.');
+  const text = await r.text();
+  if(!text.trim()) throw new Error('No games found for this Lichess account.');
+  const blocks = text.split(/\n\n(?=\[Event )/).map(s => s.trim()).filter(Boolean);
+  return blocks.map(pgn => {
+    const w = (pgn.match(/\[White "(.*?)"\]/) || [])[1];
+    const b = (pgn.match(/\[Black "(.*?)"\]/) || [])[1];
+    const link = (pgn.match(/\[Site "(.*?)"\]/) || [])[1];
+    return { pgn, url: link, white: w, black: b };
+  });
+}
+
+// ---------- Parsing ----------
+function parseGame(pgn, username){
+  const chess = new Chess();
+  const ok = chess.load_pgn(pgn, { sloppy: true });
+  if(!ok) return null;
+  const whiteName = (pgn.match(/\[White "(.*?)"\]/) || [])[1] || '';
+  const blackName = (pgn.match(/\[Black "(.*?)"\]/) || [])[1] || '';
+  const userIsWhite = whiteName.toLowerCase() === username.trim().toLowerCase();
+  const userIsBlack = blackName.toLowerCase() === username.trim().toLowerCase();
+  const userColor = userIsWhite ? 'w' : (userIsBlack ? 'b' : null);
+
+  const clkMatches = [...pgn.matchAll(/\[%clk (\d+):(\d+):(\d+)\]/g)].map(m => (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]));
+
+  const sanMoves = chess.history();
+  const replay = new Chess();
+  const plies = [];
+  for(const san of sanMoves){
+    const fenBefore = replay.fen();
+    const moveObj = replay.move(san, { sloppy: true });
+    if(!moveObj) break;
+    plies.push({
+      san, fenBefore, fenAfter: replay.fen(), color: moveObj.color,
+      moveNumber: Math.floor(plies.length / 2) + 1,
+      captureOrCheck: !!(moveObj.captured) || /[+#]/.test(san)
+    });
+  }
+  return { whiteName, blackName, userColor, plies, clocks: clkMatches };
+}
+
+function countMaterialPieces(fen){
+  const board = fen.split(' ')[0];
+  let n = 0;
+  for(const c of board){ if(/[nbrqNBRQ]/.test(c)) n++; }
+  return n;
+}
+function phaseOf(ply, totalPlies){
+  if(ply.moveNumber <= 10) return 'opening';
+  if(countMaterialPieces(ply.fenAfter) <= 6) return 'endgame';
+  return 'middlegame';
+}
+
+// ---------- Engine ----------
+let engine = null, engineReady = null;
+function initEngine(){
+  if(engineReady) return engineReady;
+  engineReady = new Promise((resolve, reject) => {
+    try{
+      engine = new Worker('https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js');
+    }catch(e){ reject(e); return; }
+    const onMsg = (e) => {
+      const line = typeof e.data === 'string' ? e.data : '';
+      if(line.includes('uciok')){
+        engine.postMessage('isready');
+      } else if(line.includes('readyok')){
+        engine.removeEventListener('message', onMsg);
+        resolve();
+      }
+    };
+    engine.addEventListener('message', onMsg);
+    engine.postMessage('uci');
+  });
+  return engineReady;
+}
+
+function evalFen(fen, depth){
+  return new Promise((resolve) => {
+    let score = null;
+    const handler = (e) => {
+      const line = typeof e.data === 'string' ? e.data : '';
+      const m = line.match(/score (cp|mate) (-?\d+)/);
+      if(m) score = { type: m[1], value: parseInt(m[2], 10) };
+      if(line.startsWith('bestmove')){
+        engine.removeEventListener('message', handler);
+        resolve({ score, bestMove: line.split(' ')[1] });
+      }
+    };
+    engine.addEventListener('message', handler);
+    engine.postMessage('position fen ' + fen);
+    engine.postMessage('go depth ' + depth);
+  });
+}
+
+function toCp(score){
+  if(!score) return 0;
+  if(score.type === 'cp') return Math.max(-1000, Math.min(1000, score.value));
+  // mate scores: treat as a large advantage, sign-preserving
+  return score.value > 0 ? 1000 - score.value : -1000 - score.value;
+}
+
+function classify(cpLoss){
+  if(cpLoss < 10) return { label: 'Best', css: 'tag-best' };
+  if(cpLoss < 25) return { label: 'Good', css: 'tag-good' };
+  if(cpLoss < 50) return { label: 'Inaccuracy', css: 'tag-inacc' };
+  if(cpLoss < 100) return { label: 'Mistake', css: 'tag-mistake' };
+  return { label: 'Blunder', css: 'tag-blunder' };
+}
+
+// ---------- Board rendering ----------
+function renderBoard(fen){
+  const board = fen.split(' ')[0].split('/');
+  const glyphs = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚', P:'♙', N:'♘', B:'♗', R:'♖', Q:'♕', K:'♔' };
+  let html = '';
+  board.forEach((row, r) => {
+    let c = 0;
+    for(const ch of row){
+      if(/\d/.test(ch)){
+        for(let i=0;i<+ch;i++){ html += `<div class="sq ${(r+c)%2===0?'l':'d'}"></div>`; c++; }
+      } else {
+        html += `<div class="sq ${(r+c)%2===0?'l':'d'}">${glyphs[ch]||''}</div>`; c++;
+      }
+    }
+  });
+  return html;
+}
+
+// ---------- Main pipeline ----------
+goBtn.addEventListener('click', run);
+
+async function run(){
+  const platform = document.getElementById('platform').value;
+  const username = document.getElementById('username').value.trim();
+  const count = parseInt(document.getElementById('count').value, 10);
+  const depth = parseInt(document.getElementById('depth').value, 10);
+  if(!username){ setStatus('Enter a username first.'); return; }
+
+  goBtn.disabled = true;
+  resultsEl.innerHTML = '';
+  setProgress(0);
+
+  try{
+    setStatus('Fetching games...');
+    const raw = platform === 'chesscom'
+      ? await fetchChessComGames(username, count)
+      : await fetchLichessGames(username, count);
+    if(!raw.length) throw new Error('No games came back — check the username and platform.');
+
+    setStatus('Starting local chess engine...');
+    await initEngine();
+
+    const games = raw.map(g => ({ ...g, parsed: parseGame(g.pgn, username) })).filter(g => g.parsed && g.parsed.userColor);
+    if(!games.length) throw new Error("Couldn't match this username to a player in any fetched game.");
+
+    const totalPositions = games.reduce((s,g) => s + g.parsed.plies.length + 1, 0);
+    let done = 0;
+
+    const aggregate = { best:0, good:0, inacc:0, mistake:0, blunder:0, cpLossSum:0, moveCount:0 };
+    const byPhase = { opening:{moves:0,blunders:0}, middlegame:{moves:0,blunders:0}, endgame:{moves:0,blunders:0} };
+    const worst = []; // top blunders for exercises
+    let timeTroubleBlunders = 0, totalClockedMoves = 0;
+    const perGame = [];
+
+    for(const g of games){
+      const { plies, userColor, clocks } = g.parsed;
+      const evals = [];
+      for(let i = 0; i <= plies.length; i++){
+        const fen = i === 0 ? (plies[0] ? plies[0].fenBefore : null) : plies[i-1].fenAfter;
+        if(!fen) { evals.push(0); continue; }
+        const r = await evalFen(fen, depth);
+        evals.push(toCp(r.score));
+        done++; setProgress(done / totalPositions);
+      }
+      let gBest=0,gGood=0,gInacc=0,gMistake=0,gBlunder=0,gLossSum=0,gMoves=0;
+      plies.forEach((ply, idx) => {
+        if(ply.color !== userColor) return;
+        const cpLoss = Math.max(0, evals[idx] + evals[idx+1]);
+        const cls = classify(cpLoss);
+        gMoves++; gLossSum += cpLoss;
+        aggregate.moveCount++; aggregate.cpLossSum += cpLoss;
+        if(cls.label==='Best') { gBest++; aggregate.best++; }
+        else if(cls.label==='Good') { gGood++; aggregate.good++; }
+        else if(cls.label==='Inaccuracy') { gInacc++; aggregate.inacc++; }
+        else if(cls.label==='Mistake') { gMistake++; aggregate.mistake++; }
+        else { gBlunder++; aggregate.blunder++; }
+
+        const phase = phaseOf(ply, plies.length);
+        byPhase[phase].moves++;
+        if(cls.label === 'Blunder' || cls.label === 'Mistake') byPhase[phase].blunders++;
+
+        // time trouble check using clocks array (one entry per ply, if present)
+        if(clocks && clocks[idx] !== undefined){
+          totalClockedMoves++;
+          if(clocks[idx] < 20 && cls.label === 'Blunder') timeTroubleBlunders++;
+        }
+
+        if(cls.label === 'Blunder'){
+          worst.push({
+            fen: ply.fenBefore, played: ply.san, cpLoss,
+            moveNumber: ply.moveNumber, color: userColor,
+            white: g.white, black: g.black, url: g.url
+          });
+        }
+      });
+      perGame.push({ white: g.white, black: g.black, url: g.url, userColor,
+        moves: gMoves, blunders: gBlunder, mistakes: gMistake,
+        accuracy: gMoves ? Math.max(0, 100 - (gLossSum/gMoves)/3) : 100 });
+    }
+
+    worst.sort((a,b) => b.cpLoss - a.cpLoss);
+    renderResults({ aggregate, byPhase, worst: worst.slice(0,5), perGame, timeTroubleBlunders, totalClockedMoves });
+    setStatus(`Done — analyzed ${games.length} games (${aggregate.moveCount} of your moves) at depth ${depth}.`);
+  }catch(err){
+    setStatus('Error: ' + err.message);
+  }finally{
+    goBtn.disabled = false;
+  }
+}
+
+function weaknessTags(byPhase, timeTroubleBlunders, totalClockedMoves, worst){
+  const tags = [];
+  const rate = p => byPhase[p].moves ? byPhase[p].blunders / byPhase[p].moves : 0;
+  const ranked = ['opening','middlegame','endgame'].sort((a,b) => rate(b)-rate(a));
+  if(rate(ranked[0]) > 0.08){
+    tags.push(ranked[0] === 'opening' ? 'Opening preparation'
+      : ranked[0] === 'endgame' ? 'Endgame technique' : 'Middlegame planning');
+  }
+  if(worst.some(w => w.cpLoss > 300)) tags.push('Tactical blunders (hanging pieces)');
+  if(totalClockedMoves > 10 && timeTroubleBlunders / totalClockedMoves > 0.03) tags.push('Time management');
+  if(!tags.length) tags.push('Consistency across all phases');
+  return tags;
+}
+
+const VIDEO_MAP = {
+  'Opening preparation': [
+    ['Hanging Pawns — opening principles', 'https://www.youtube.com/results?search_query=Hanging+Pawns+opening+principles'],
+    ['GothamChess — how to study openings', 'https://www.youtube.com/results?search_query=GothamChess+how+to+study+openings']
+  ],
+  'Middlegame planning': [
+    ['Daniel Naroditsky — middlegame strategy', 'https://www.youtube.com/results?search_query=Daniel+Naroditsky+middlegame+strategy'],
+    ['Hanging Pawns — positional chess', 'https://www.youtube.com/results?search_query=Hanging+Pawns+positional+chess']
+  ],
+  'Endgame technique': [
+    ['Saint Louis Chess Club — endgame fundamentals', 'https://www.youtube.com/results?search_query=Saint+Louis+Chess+Club+endgame+fundamentals'],
+    ['ChessNetwork — basic endgames', 'https://www.youtube.com/results?search_query=ChessNetwork+basic+chess+endgames']
+  ],
+  'Tactical blunders (hanging pieces)': [
+    ['GothamChess — tactics training', 'https://www.youtube.com/results?search_query=GothamChess+tactics+training'],
+    ['Hanging Pawns — calculation training', 'https://www.youtube.com/results?search_query=Hanging+Pawns+calculation+training']
+  ],
+  'Time management': [
+    ['GothamChess — time management in chess', 'https://www.youtube.com/results?search_query=GothamChess+time+management+chess']
+  ],
+  'Consistency across all phases': [
+    ['Daniel Naroditsky — speedrun / full game reviews', 'https://www.youtube.com/results?search_query=Daniel+Naroditsky+speedrun']
+  ]
+};
+
+function renderResults(data){
+  const { aggregate, byPhase, worst, perGame, timeTroubleBlunders, totalClockedMoves } = data;
+  const avgAcc = aggregate.moveCount ? Math.max(0, 100 - (aggregate.cpLossSum/aggregate.moveCount)/3) : 100;
+  const tags = weaknessTags(byPhase, timeTroubleBlunders, totalClockedMoves, worst);
+
+  let html = `<div class="card"><h2>Overview</h2>
+    <div class="stats">
+      <div class="stat"><b>${avgAcc.toFixed(1)}%</b><span>Approx. accuracy</span></div>
+      <div class="stat"><b>${aggregate.blunder}</b><span>Blunders</span></div>
+      <div class="stat"><b>${aggregate.mistake}</b><span>Mistakes</span></div>
+      <div class="stat"><b>${aggregate.inacc}</b><span>Inaccuracies</span></div>
+      <div class="stat"><b>${perGame.length}</b><span>Games analyzed</span></div>
+    </div>
+    <p class="note">Accuracy is a rough estimate derived from average centipawn loss, not an official chess.com/lichess metric.</p>
+  </div>`;
+
+  html += `<div class="card"><h2>Your weaknesses, as flagged by this run</h2>`;
+  tags.forEach(t => html += `<span class="weakness">${t}</span>`);
+  html += `<p class="note">Based on where blunders/mistakes cluster by game phase, size of blunders, and (when clock data is available) whether they happen in time trouble.</p></div>`;
+
+  html += `<div class="card"><h2>Recommended videos</h2><div class="videos">`;
+  tags.forEach(t => {
+    (VIDEO_MAP[t] || []).forEach(([label, url]) => {
+      html += `<a href="${url}" target="_blank" rel="noopener">${label} →</a>`;
+    });
+  });
+  html += `</div><p class="note">These are YouTube search links to well-known instructional channels for each topic, not single hand-picked videos — pick whichever looks right for your level.</p></div>`;
+
+  html += `<div class="card"><h2>Practice: your worst blunders</h2>`;
+  if(!worst.length){ html += `<p class="note">No blunders over the classification threshold in these games — nice.</p>`; }
+  worst.forEach((w, i) => {
+    html += `<div class="puzzle">
+      <div class="board">${renderBoard(w.fen)}</div>
+      <div class="puzzle-info">
+        <h3>${w.white} vs ${w.black} — move ${w.moveNumber}</h3>
+        <p class="note">${w.color === 'w' ? 'White' : 'Black'} to move. What did you play, and what should you have played instead?</p>
+        <p>You played: <b>${w.played}</b> (lost about ${w.cpLoss} centipawns)</p>
+        <button class="ghost" onclick="this.nextElementSibling.style.display='block'; this.style.display='none';">Reveal the position's engine read</button>
+        <div class="reveal" style="display:none;">Engine evaluation swung by roughly <b>${(w.cpLoss/100).toFixed(1)} pawns</b> after this move. Load the FEN below into any board to study it: <br><code style="font-size:0.78rem; word-break:break-all;">${w.fen}</code></div>
+        ${w.url ? `<p class="note"><a href="${w.url}" target="_blank" rel="noopener">Open full game →</a></p>` : ''}
+      </div>
+    </div>`;
+  });
+  html += `</div>`;
+
+  html += `<div class="card"><h2>Per-game breakdown</h2><table><tr><th>Game</th><th>You played</th><th>Blunders</th><th>Mistakes</th><th>Est. accuracy</th></tr>`;
+  perGame.forEach(g => {
+    html += `<tr><td>${g.white} vs ${g.black}</td><td>${g.userColor === 'w' ? 'White' : 'Black'}</td><td>${g.blunders}</td><td>${g.mistakes}</td><td>${g.accuracy.toFixed(1)}%</td></tr>`;
+  });
+  html += `</table></div>`;
+
+  resultsEl.innerHTML = html;
+}
+</script>
+</body>
+</html>
